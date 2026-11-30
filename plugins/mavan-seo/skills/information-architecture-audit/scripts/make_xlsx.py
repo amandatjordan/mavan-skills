@@ -48,14 +48,13 @@ RECS = {
             'Move each page into the folder shown. Then set up the redirects from the old URLs.',
             f'{MOVES}, and {DEV}', f'{MOVES}, and {DEV}', 'Dev', '2 - After any prune removals and merges are live'),
     FIX: ('Pages that link to a page that no longer exists or redirects', 'Medium',
-          'On each page listed, change the link to point to the new URL. Keep the anchor text.',
+          'On each page listed, change the link to point to the new URL. Keep the anchor text shown.',
           FIX, FIX, 'Dev', '3 - After the Moves and redirects are live'),
     MENU: ('Menu items Claude recommends removing', 'Medium',
            'SEO marks each item Keep or Remove. Dev removes the items marked Remove from the main menu.',
            MENU, MENU, 'Dev', '4 - After the Moves and redirects are live'),
     LINK: ('Searches where no page clearly owns the topic', 'Medium',
-           'Add each link listed, using the anchor text given. SEO first checks the anchor text exists on the page and writes the sentence '
-           'to add if it does not. Where Link to is a new hub page, Content creates that page first.',
+           'Add each link listed, in the place shown, using the anchor text given. Where Link to is a new hub page, Content creates that page first.',
            LINK, LINK, 'Content', '5 - Anytime (create hub pages first)'),
 }
 
@@ -160,6 +159,32 @@ def main():
     full = lambda p: p if str(p).startswith('http') else f'https://{dom}{p}'
     P, MV, RD, NAV, NO = (read(W, f) for f in ('all_pages.csv', 'moves.csv', 'redirects.csv', 'nav_pages.csv', 'no_owner.csv'))
     gsc_meta = summ.get('gsc_meta') or {}
+    # anchor text of the existing links (from the crawl's links export, written by prep.py): Fix links shows the words to keep
+    lp_ = os.path.join(W, 'links.csv')
+    LK = pd.read_csv(lp_, keep_default_na=False, dtype=str) if os.path.exists(lp_) else pd.DataFrame()
+    if len(LK) and 'anchors' not in LK:
+        LK['anchors'] = LK.anchor
+    by_cls = {}  # (class, linking page, linked URL) -> distinct anchors
+    for r in LK.itertuples():
+        for x in [y for y in str(r.anchors).split(' | ') if y]:
+            if x not in by_cls.setdefault((r.cls, r.src, r.dst), []):
+                by_cls[(r.cls, r.src, r.dst)].append(x)
+    by_dst = {}  # (class, linked URL) -> distinct anchors over every page (for the Main menu and Footer rows)
+    for (c, _, d), xs in by_cls.items():
+        for x in xs:
+            if x not in by_dst.setdefault((c, d), []):
+                by_dst[(c, d)].append(x)
+    sitewide = set()  # (Main menu or Footer, old URL) rows: those links are changed once there, so a page's own row leaves them out
+
+    def anchors_for(linker, old):
+        if linker in ('Main menu', 'Footer'):
+            got = by_dst.get(('Nav' if linker == 'Main menu' else 'Footer', old), [])
+        else:
+            got = list(by_cls.get(('Body', linker, old), []))
+            for c, w in (('Nav', 'Main menu'), ('Footer', 'Footer')):
+                if (w, old) not in sitewide:
+                    got += [x for x in by_cls.get((c, linker, old), []) if x not in got]
+        return ' | '.join(got) if got else FILL_IN
     prune_used = os.path.exists(os.path.join(W, 'prune.csv'))
     T = {}
 
@@ -186,6 +211,9 @@ def main():
     fix = []
     if len(RD):
         for r in RD.itertuples():
+            if r.kind in ('Existing redirect still linked', 'Broken link (4xx)', 'Moved page still linked') and r.linkers:
+                sitewide.update((lp, r.source) for lp in str(r.linkers).split(';') if lp in ('Main menu', 'Footer'))
+        for r in RD.itertuples():
             if r.kind not in ('Existing redirect still linked', 'Broken link (4xx)', 'Moved page still linked') or not r.linkers:
                 continue
             tgt = final(r.target) if r.target else ''
@@ -196,7 +224,7 @@ def main():
             else:
                 why = 'The old URL redirects. Link straight to the page it lands on.'
             for lp in str(r.linkers).split(';'):
-                fix.append([lp if lp in ('Main menu', 'Footer') else lp, r.source, tgt if tgt else FILL_IN, 'Keep the current anchor text',
+                fix.append([lp if lp in ('Main menu', 'Footer') else lp, r.source, tgt if tgt else FILL_IN, anchors_for(lp, r.source),
                             why + (' Linked from every page.' if lp in ('Main menu', 'Footer') else '')])
     T[FIX] = fix
 
@@ -238,7 +266,7 @@ def main():
                     first = False
                 else:
                     why = f"Search '{r.query}' (see above)."
-                link.append([k, to, r.anchor, FILL_IN, why])
+                link.append([k, to, 'Anchor text: SEO fill in. Placement: SEO fill in', why])
     T[LINK] = link
 
     # extra rows Claude added for issues this script has no wording for
@@ -296,9 +324,10 @@ def main():
         sheet(wb, FIX, TAB_GREEN,
               'SEO QA REVIEW: these are pages that link to a page that no longer exists or that redirects to another page. Check every row, edit any '
               "cell that is wrong, and fill every cell marked 'SEO fill in' before sending. Send only after the Moves and the redirects are live, so "
-              f'each link is changed once. {n_links} links in total. Delete this row before handoff.',
+              f"each link is changed once. Change only the link's URL: keep the words shown in the anchor text column. {n_links} links in total. "
+              'Delete this row before handoff.',
               [('Page that has the link (edit this page)', 'impl'), ('Old URL it links to now (this page no longer exists or redirects)', 'impl'),
-               ('New URL to link to instead', 'impl'), ('Anchor text to use', 'impl'), (WHY, 'why')], G(FIX), [45, 45, 40, 28, 50])
+               ('New URL to link to instead', 'impl'), ('Anchor text on the page now (keep these words)', 'impl'), (WHY, 'why')], G(FIX), [45, 45, 40, 36, 50])
     if G(MENU):
         ws2 = sheet(wb, MENU, TAB_GREEN,
                     'SEO QA REVIEW: Claude recommends removing every item below from the main menu and keeping only the homepage, the hub pages and the '
@@ -312,13 +341,12 @@ def main():
         dv.add(f'C3:C{len(G(MENU)) + 2}')
     if G(LINK):
         sheet(wb, LINK, TAB_GREEN,
-              "SEO QA REVIEW: these are new internal links to add. For every row, open the 'Link from' page and check whether the anchor text we want "
-              "to use already appears on the page. If it does, write 'none' in the orange column. If it does not, write the sentence to add to the page "
-              "in the orange column so the anchor text exists. Also fill every other cell marked 'SEO fill in': where 'Link to' is 'SEO fill in', no page "
-              'owns that topic, so name the new hub page URL and write it in every row for that topic. Delete this row before handoff.',
-              [('Page to add the link on (Link from)', 'impl'), ('Page to link to (Link to)', 'impl'), ('Anchor text to use', 'impl'),
-               ("Add text to page to create anchor text opportunity (SEO fill in; write 'none' if the anchor text is already on the link from page)", 'fill'),
-               (WHY, 'why')], G(LINK), [45, 45, 24, 40, 60])
+              "SEO QA REVIEW: these are new internal links to add. For every row, open the 'Link from' page, decide where on the page the link goes "
+              "and which words to link, and write both in the orange column. Where 'Link to' is 'SEO fill in', no page owns that topic: name the new "
+              'hub page URL and write it in every row for that topic. Delete this row before handoff.',
+              [('Page to add the link on (Link from)', 'impl'), ('Page to link to (Link to)', 'impl'),
+               ('Placement + anchor text (SEO fill in: where on the page to add the link, and the exact words to link)', 'fill'),
+               (WHY, 'why')], G(LINK), [45, 45, 45, 60])
 
     # ---- README
     ws = wb.create_sheet(README)

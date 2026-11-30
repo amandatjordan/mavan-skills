@@ -153,6 +153,7 @@ def main():
     use = [c for c in m.values() if c]
     raw_counts = collections.Counter()
     acc = {}
+    anchors_acc = {}  # every distinct anchor a page uses for one link, in crawl order (Fix links shows them all)
     n_rows = 0
     path_patterns = collections.Counter()
     for ch in read(a.links, usecols=use, chunksize=200000):
@@ -187,7 +188,12 @@ def main():
                 acc[k] = [an.strip()[:150], bool(im)]
             elif not acc[k][0] and an.strip():
                 acc[k][0] = an.strip()[:150]
+            txt = ' '.join(an.split())
+            lst = anchors_acc.setdefault(k, [])
+            if txt and txt not in lst:
+                lst.append(txt)
     L = pd.DataFrame([{'src': k[0], 'dst': k[1], 'cls': k[2], 'anchor': v[0], 'image': v[1],
+                       'anchors': ' | '.join(anchors_acc.get(k, [])) or ('Image link (no text)' if v[1] else ''),
                        'raw_count': raw_counts[k]} for k, v in acc.items()])
     if L.empty:
         sys.exit('No internal links found. Check --domain matches the links export.')

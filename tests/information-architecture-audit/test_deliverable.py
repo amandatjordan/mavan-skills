@@ -37,6 +37,7 @@ def make_site():
         if s!=200: continue
         for m in menu: links.append((D+m,m,D+p,'Navigation','div.main-nav > ul > li > a'))
     links += [(D+'/old-botox/','botox',D+'/services/filler/','Content','div.entry > p > a'),
+              (D+'/old-botox/','old botox page',D+'/services/filler/','Content','div.entry > footer > a'),
               (D+'/gone-page/','x',D+'/services/botox/','Content','div.entry > p > a'),
               (D+'/botox-aftercare-tips/','botox aftercare',D+'/services/microneedling/','Content','div.entry > p > a'),
               (D+'/what-is-botox-and-how-does-it-work/','b',D+'/services/botox/','Content','div.entry > p > a')]
@@ -114,10 +115,19 @@ class Deliverable(unittest.TestCase):
 
     def test_fix_links_follow_to_the_final_url(self):
         fx = {(r[0], r[1]): r[2] for r in rows(self.wb, "Fix links")[2:]}
+        self.assertEqual(rows(self.wb, "Fix links")[1][3], "Anchor text on the page now (keep these words)")
         self.assertEqual(fx[("/services/filler/", "/old-botox/")], "/services/botox/")
         self.assertEqual(fx[("/services/botox/", "/gone-page/")], "SEO fill in")                    # 404: SEO decides
         self.assertEqual(fx[("/services/microneedling/", "/botox-aftercare-tips/")], "/blog/botox-aftercare-tips/")   # moved page
         self.assertIn(("Main menu", "/old-botox/"), fx)                                              # sitewide link is one row
+
+    def test_fix_links_show_the_real_anchor_text(self):
+        an = {(r[0], r[1]): r[3] for r in rows(self.wb, "Fix links")[2:]}
+        self.assertEqual(an[("/services/filler/", "/old-botox/")], "botox | old botox page")         # two anchors on one page: both listed
+        self.assertEqual(an[("/services/botox/", "/gone-page/")], "x")
+        self.assertEqual(an[("/services/microneedling/", "/botox-aftercare-tips/")], "botox aftercare")
+        self.assertEqual(an[("Main menu", "/old-botox/")], "/old-botox/")                            # the menu link's own text
+        self.assertTrue(all(v and v != "Keep the current anchor text" for v in an.values()))
 
     def test_menu_is_a_recommended_removal_list(self):
         m = rows(self.wb, "Menu cleanup")
@@ -136,7 +146,9 @@ class Deliverable(unittest.TestCase):
     def test_internal_linking_one_link_from_per_row_with_hub_to_fill(self):
         li = rows(self.wb, "Internal linking opportunities")[2:]
         self.assertEqual(len({r[0] for r in li}), len(li))
-        self.assertTrue(all(r[1] == "SEO fill in" and r[3] == "SEO fill in" for r in li))            # no page owns the topic
+        self.assertTrue(all(len(r) == 4 and r[1] == "SEO fill in" for r in li))                       # no page owns the topic
+        self.assertTrue(all(r[2] == "Anchor text: SEO fill in. Placement: SEO fill in" for r in li))  # Claude suggests no anchor text
+        self.assertIn("Placement + anchor text", rows(self.wb, "Internal linking opportunities")[1][2])
 
     def test_recommendations_counts_match_tabs(self):
         rec = {r[0]: r[3] for r in rows(self.wb, "Recommendations")[1:]}
