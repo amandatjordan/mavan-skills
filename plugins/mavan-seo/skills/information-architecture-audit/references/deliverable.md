@@ -10,9 +10,9 @@ Tabs, in this order. A tab with no rows is left out, with its Recommendations ro
 | Check page type | grey | SEO only | Pages whose type is a guess from the URL wording, with the SEO's correct type |
 | Moves | green | Dev | Blog posts and service pages outside their folder, with the new URL. Pages the prune removes or merges are not moved |
 | All redirects - Handoff to Dev | blue | Dev | Header row 1 only (no banner): Source URL, Target URL, Regex (0 = no, 1 = yes), HTTP Code. The redirects for the Moves that are ready |
-| Fix links | green | Dev | One row per page that links to a URL that no longer exists, redirects or is moving. The new URL is the final live URL |
+| Fix links | green | Dev | One row per page that links to a URL that no longer exists, redirects or is moving. The new URL is the final live URL. The anchor text column shows the words of the existing link, read from the crawl's links export (every distinct anchor when a page links more than once, `Image link (no text)` for an image with no alt text), so the implementer keeps those words |
 | Menu cleanup | green | Dev | A recommended removal list. The SEO types Keep or Remove in each row; the implementer gets the Remove rows |
-| Internal linking opportunities | green | Content | One Link from page per row. The SEO checks the anchor text exists on the page and writes the text to add if not |
+| Internal linking opportunities | green | Content | One Link from page per row. One orange column, `Placement + anchor text`, holds `Anchor text: SEO fill in. Placement: SEO fill in` in every row: the SEO decides where on the page the link goes and which words to link, and Claude suggests neither |
 | README | grey | SEO only | How to use, what was checked, settings, data used, what was not checked |
 
 Row 1 is a yellow banner on every tab except Recommendations and the dev tab. The SEO deletes the banner, the Why columns, the grey tabs and the README before handoff.
