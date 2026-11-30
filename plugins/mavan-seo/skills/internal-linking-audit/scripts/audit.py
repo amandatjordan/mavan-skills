@@ -274,13 +274,13 @@ def build(a):
         c = s.cell(r0 + 1 + i, 1, f'{i + 1}. {f}'); c.font = N; c.alignment = Wr
         s.merge_cells(start_row=r0 + 1 + i, start_column=1, end_row=r0 + 1 + i, end_column=5); s.row_dimensions[r0 + 1 + i].height = 30
     hu = r0 + 2 + len(fl)
-    s.cell(hu, 1, 'How to use: open each "Page to edit", find a natural spot in the copy, and link to "Link to" with descriptive anchor text, and write the anchor you used in "Anchor text". '
+    s.cell(hu, 1, 'How to use: open each "Page to edit", find a natural spot in the copy, and link to "Link to" with descriptive anchor text, and write where you put it and the anchor you used in "Placement & Anchor text". '
                   'If the page already links there, mark the row Rejected. Set Status as you go; the counts update automatically.').font = Font(name=F, size=10, italic=True)
     s.merge_cells(start_row=hu, start_column=1, end_row=hu, end_column=5); s.cell(hu, 1).alignment = Wr; s.row_dimensions[hu].height = 45
     s.column_dimensions['A'].width = 34
     for col in 'BCDE': s.column_dimensions[col].width = 10
     im = wb.create_sheet('Implementation')
-    head(im, ['Priority', 'Type', 'Priority page', 'Action', 'Page to edit', 'Link to', 'Anchor text (SEO fills in)', 'Why', 'Owner', 'Date done', 'Status'],
+    head(im, ['Priority', 'Type', 'Priority page', 'Action', 'Page to edit', 'Link to', 'Placement & Anchor text (SEO fills in)', 'Why', 'Owner', 'Date done', 'Status'],
          [9, 16, 20, 18, 55, 55, 30, 60, 12, 11, 11])
     for i, r in enumerate(R.itertuples(), 2):
         for j, v in enumerate([r.priority, r.type, r.priority_page, r.action, r.source, r.target, '', r.why, '', '', 'To do'], 1):
