@@ -867,6 +867,23 @@ def cmd_build(args):
             if i in yellow:
                 c.fill = YELLOW
 
+    # What each page type needs and how many of its pages are missing it, grouped by page type.
+    ws.cell(r, 1, "What each page type needs, and how many pages are missing it").font = b10
+    r += 1
+    header(["Page type", "What the page needs", "Pages missing it", "% of pages missing it"])
+    for t in types:
+        tp = [pages[k] for k in order if pages[k]["ptype"] == t]
+        for q in REQS:
+            vals = [p["checks"][q["key"]] for p in tp]
+            app = [v for v in vals if v in ("Yes", "Missing")]
+            if app:
+                x = sum(1 for v in app if v == "Missing")
+                line([f"{t} ({len(tp)} pages)", q["label"], f"{x} of {len(app)}", x / len(app)])
+                ws.cell(r, 4).number_format = "0%"
+            elif "Not checked" in vals:
+                line([f"{t} ({len(tp)} pages)", q["label"], "Not checked: the crawl has no column for it", None])
+    r += 2
+
     issues = []
     for q in REQS:
         by_type = []
@@ -946,11 +963,7 @@ def cmd_build(args):
         line([owner, "\n".join(f"{i['priority']}: {i['text']}" for i in issues if i["handoff"] == owner) or "None"])
     r += 2
 
-    warns = [m for l, m in res["findings"] if l == "WARN"] + [m for l, m in res["findings"] if l == "OK" and "confirmed absent" in m]
-    ws.cell(r, 1, "Crawl notes").font = b10
-    for m in warns or ["None"]:
-        line([m])
-    for i, w in enumerate([12, 70, 12, 24, 60, 14, 14], 1):
+    for i, w in enumerate([22, 70, 14, 24, 60, 14, 14], 1):
         ws.column_dimensions[get_column_letter(i)].width = w
 
     # ---- All Pages: reference sheet of every check on every page
@@ -1020,6 +1033,9 @@ def qa(path, pages, order, links, need_links, issue_links, claim_rows, chrome, t
     miss = sum(1 for r in ap for v in r[2:2 + len(REQS)] if v == "Missing")
     nums = [re.match(r"(\d+) of (\d+)", str(r[2])) for r in rec if r[3] in ("All Pages", "External Links Needed")]
     check("Recommendations counts add up to the Missing cells in All Pages", sum(int(m.group(1)) for m in nums if m) == miss)
+    bt = [re.match(r"(\d+) of (\d+)$", str(r[2])) for r in wb["Recommendations"].iter_rows(values_only=True)
+          if r and r[0] and any(str(r[0]).startswith(f"{t} (") for t in types)]
+    check("the page type table adds up to the Missing cells in All Pages", sum(int(m.group(1)) for m in bt if m) == miss)
     cc = list(wb["Sample Page Check"].iter_rows(min_row=2, values_only=True))
     check("every page type has a sample page the person checked", set(types) <= {r[0] for r in cc} and all(r[4] == "Yes" for r in cc))
     if not ok:
