@@ -1,6 +1,6 @@
-# GBP setup: rules
+# Competitor GBP: rules
 
-Constants are at the top of `scripts/gbp_setup.py`.
+Constants are at the top of `scripts/competitor_gbp.py`.
 
 ## Categories
 - **Per export:** competitors are every business in the export except the client's own (matched by the exact business name). A competitor counts for a category when it appears in any of its five category slots (Primary Category, Category 2-5). Categories are ranked by how many competitors use them; ties go to the category more competitors use as their primary, then alphabetical. The top 3 are kept. A tie at third place is shown ("tied with the next category").

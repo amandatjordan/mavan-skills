@@ -1,9 +1,9 @@
 ---
-name: gbp-setup
+name: competitor-gbp
 description: Recommend Google Business Profile categories from what competitors use (Pleper local search exports), list the services and products to add from the client's services (a new-site content roadmap, a list of services and products, or any CSV / xlsx of the site's pages such as a crawl export or IA sheet), and give the full checklist to finish the profile. Delivers an SEO review sheet (.xlsx) to confirm and implement, then, once the SEO has edited it, a client-facing Word document built from it. Use for GBP setup, turning an edited GBP review sheet into the client document, "what categories should the client's Google Business Profile have", GBP services and products, or a GBP checklist, for new sites and existing clients alike. Also use when the client offers more than one specialty (for example plastic surgery and cosmetic dentistry).
 ---
 
-# GBP setup (Mavan)
+# Competitor GBP (Mavan)
 
 Two outputs, in two rounds:
 1. **Review sheet (.xlsx), for the SEO.** Everything to confirm and implement: categories with the competitor evidence, services and products with titles and descriptions ready to paste, rows skipped from the source, and the profile checklist. Every recommendation is a draft; the SEO confirms it by editing the sheet's **Use?** column and the yellow cells.
@@ -31,7 +31,7 @@ Ask for all of this in **one** message.
 ## Step 2: Preflight
 
 ```
-python $SKILL/scripts/gbp_setup.py preflight --source SOURCE --client "CLIENT" [--business "Exact Name"] \
+python $SKILL/scripts/competitor_gbp.py preflight --source SOURCE --client "CLIENT" [--business "Exact Name"] \
   --gbp "Specialty|search words=EXPORT.json" [--gbp ...] --out work
 ```
 
@@ -42,7 +42,7 @@ Read `work/preflight.md`. On NOT READY, send **one** message listing each FAIL a
 ## Step 3: Tag the services and products
 
 ```
-python $SKILL/scripts/gbp_setup.py items --source SOURCE --out work
+python $SKILL/scripts/competitor_gbp.py items --source SOURCE --out work
 ```
 
 It writes `work/items.tsv`, one row per source row. For a roadmap every row is already filled (its Service, Sub-Service and Brand / Device rows; Brand / Device becomes Product), so check nothing and go to Step 4.
@@ -59,7 +59,7 @@ Done when every row has a type and every non-skip row has a name.
 ## Step 4: Count categories and match services
 
 ```
-python $SKILL/scripts/gbp_setup.py categories --items work/items.tsv (same --gbp and --business options) --out work
+python $SKILL/scripts/competitor_gbp.py categories --items work/items.tsv (same --gbp and --business options) --out work
 ```
 
 It prints the top 3 categories for each export and writes `work/service_match.tsv`, one row per Service and Sub-Service, with a blank `category` column. Fill `category` for each service with the **exact name** of one of the printed candidate categories that fits the service, or leave it blank when none fits. Never invent a category and never match a service to a category that does not describe it. A service with no fit is shown in the document as unmatched; that is a finding, not a mistake. Done when every row is either an exact candidate or deliberately blank.
@@ -73,7 +73,7 @@ It also writes `work/descriptions.tsv`: one row per service and product, with `t
 ## Step 5: Build the review sheet
 
 ```
-python $SKILL/scripts/gbp_setup.py build --source SOURCE --items work/items.tsv (same --gbp and --business options) --client "CLIENT" \
+python $SKILL/scripts/competitor_gbp.py build --source SOURCE --items work/items.tsv (same --gbp and --business options) --client "CLIENT" \
   --match work/service_match.tsv --descriptions work/descriptions.tsv \
   --sheet "CLIENT GBP Review Month YYYY.xlsx"
 ```
@@ -107,7 +107,7 @@ Send the review sheet only, then say in plain language: the suggested primary an
 ## Step 8: Client document (after the SEO sends the edited sheet back)
 
 ```
-python $SKILL/scripts/gbp_setup.py client-doc --sheet "EDITED SHEET.xlsx" --client "CLIENT" --out "CLIENT Google Business Profile Plan Month YYYY.docx"
+python $SKILL/scripts/competitor_gbp.py client-doc --sheet "EDITED SHEET.xlsx" --client "CLIENT" --out "CLIENT Google Business Profile Plan Month YYYY.docx"
 ```
 
 It reads only the sheet: categories marked Primary or Yes with their Why line (and "new" when the client's profile does not have it), service and product names marked Yes, and the Checklist's client requests for items not marked Done. It stops and lists every problem (a Use? value that is not allowed, a used category with no Why, a specialty without exactly one Primary); send the SEO **one** message with the list and stop.
