@@ -121,6 +121,12 @@ class Audit(unittest.TestCase):
         rec = [r for r in wb["Recommendations"].iter_rows(values_only=True) if r and r[0] in ("High", "Medium", "Low")]
         self.assertTrue(any("1 of 2 blog posts have no external link" in (r[1] or "") for r in rec))
         self.assertTrue(all(r[5] in ("Dev", "Content") for r in rec))
+        allrec = [r for r in wb["Recommendations"].iter_rows(values_only=True) if r and r[0]]
+        bytype = {(r[0], r[1]): r[2] for r in allrec if str(r[0]).split(" (")[0] in ("Condition", "Service", "Blog") and " (" in str(r[0])}
+        self.assertEqual(bytype[("Blog (2 pages)", "External link to a credible medical source")], "1 of 2")
+        self.assertEqual(bytype[("Condition (3 pages)", "MedicalCondition schema")], "3 of 3")
+        self.assertNotIn(("Condition (3 pages)", "Author shown"), bytype)  # authors are for blogs only
+        self.assertFalse(any("Crawl notes" in str(r[0]) or "is empty on" in str(r[0]) for r in allrec))  # no preflight warnings
         chrome = list(wb["Sample Page Check"].iter_rows(min_row=2, values_only=True))
         self.assertEqual({r[0] for r in chrome}, {"Condition", "Service", "Blog"})
 
