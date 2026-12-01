@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""GBP setup: category recommendations from competitor local-search exports, services and products from the
+"""Competitor GBP: category recommendations from competitor local-search exports, services and products from the
 client's services source (a new-site content roadmap, a list of services and products, or any table of site pages),
 and the GBP completion checklist, as an SEO review sheet; then a client document built from the reviewed sheet.
 
@@ -621,7 +621,7 @@ def read_review_sheet(path):
     probs = []
     for t in ('Categories', 'Services', 'Products', 'Checklist'):
         if t not in wb.sheetnames:
-            probs.append(f'no "{t}" tab: this is not a GBP setup review sheet')
+            probs.append(f'no "{t}" tab: this is not a competitor GBP review sheet')
     if probs:
         return None, probs
 

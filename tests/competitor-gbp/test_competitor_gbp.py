@@ -1,7 +1,7 @@
-"""GBP setup: services source (roadmap, list, page table), top 3 categories per export, specialty grouping, service matching,
+"""Competitor GBP: services source (roadmap, list, page table), top 3 categories per export, specialty grouping, service matching,
 character limits, the SEO review sheet and the client document built from it.
 
-Run from the repo root:  python3 -m unittest discover -s tests/gbp-setup -v
+Run from the repo root:  python3 -m unittest discover -s tests/competitor-gbp -v
 """
 import json
 import subprocess
@@ -14,7 +14,7 @@ import pandas as pd
 from docx import Document
 from openpyxl import load_workbook
 
-SCRIPT = Path(__file__).resolve().parents[2] / 'plugins/mavan-seo/skills/gbp-setup/scripts/gbp_setup.py'
+SCRIPT = Path(__file__).resolve().parents[2] / 'plugins/mavan-seo/skills/competitor-gbp/scripts/competitor_gbp.py'
 
 
 def run(*args):

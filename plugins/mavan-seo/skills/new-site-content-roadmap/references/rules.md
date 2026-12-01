@@ -43,7 +43,7 @@ We make no recommendations for these. They are empty yellow columns, and the scr
 - **Primary keyword to check** and **SEO priority**, on the Roadmap and on the Cut tab (the priority has the High / Medium / Low dropdown on both).
 - **Anchor text**, on the Internal links tab (yellow column). It is pre-filled only where the research sheet gave anchor text for the linked page. The SEO adds the anchor text they want used for every link, and the content team checks the Internal links tab for the anchor text each page needs (the "Must appear on page" header says so).
 
-The Cut tab is treated exactly like the Roadmap: the same columns, the same yellow and orange cells and the same dropdown, so a row can be moved between the two tabs as it is. The Read Me's second row says the SEO must update ALL THE TABS. The Roadmap header stays on row 1 and the Internal links header stays on row 1 (and the Cut tab keeps its instruction row), because `new-site-ia`, `gbp-setup` and `schema-markup-templates` read those tabs by header.
+The Cut tab is treated exactly like the Roadmap: the same columns, the same yellow and orange cells and the same dropdown, so a row can be moved between the two tabs as it is. The Read Me's second row says the SEO must update ALL THE TABS. The Roadmap header stays on row 1 and the Internal links header stays on row 1 (and the Cut tab keeps its instruction row), because `new-site-ia`, `competitor-gbp` and `schema-markup-templates` read those tabs by header.
 
 ## Primary keywords are for the SEO to check
 
