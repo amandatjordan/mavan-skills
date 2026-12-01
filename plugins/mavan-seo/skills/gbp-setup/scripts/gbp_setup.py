@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """GBP setup: category recommendations from competitor local-search exports, services and products from the
-new-site content roadmap, and the GBP completion checklist, as one Word document.
+client's services source (a new-site content roadmap, a list of services and products, or any table of site pages),
+and the GBP completion checklist, as an SEO review sheet; then a client document built from the reviewed sheet.
 
 Commands
   preflight   check the inputs and say what is missing
+  items       write items.tsv: one row per source row, with name and type prefilled where the source gives them
   categories  count categories per export, write categories.json, service_match.tsv and descriptions.tsv for Claude to fill in
-  build       read the confirmed files and write the Word document and the services / products sheet
+  build       read the confirmed files and write the SEO review sheet (.xlsx)
+  client-doc  after the SEO has edited the review sheet, write the client document (.docx) from it
 
 Every count and ranking is done here. Nothing is fetched from the web.
 """
@@ -26,21 +29,40 @@ SERVICE_DESC_MAX = 275       # GBP service description
 PRODUCT_NAME_MAX = 45        # GBP product name
 PRODUCT_DESC_MAX = 750       # GBP product description
 SERVICE_LEVELS = ('Service', 'Sub-Service')
-PRODUCT_LEVELS = ('Brand / Device',)
+PRODUCT_LEVELS = ('Product',)
+SKIP = 'skip'
+ITEM_TYPES = SERVICE_LEVELS + PRODUCT_LEVELS + (SKIP,)
 CUT_TAB = 'Cut for the 50-page cap'
+TAXONOMY = Path(__file__).resolve().parent.parent / 'references' / 'service-taxonomy.xlsx'
+# Columns read from a list or page table (matched without case). Anything else in the file is ignored.
+REF_COLS = {
+    'name': ['name', 'service', 'product', 'page', 'page name', 'service name', 'product name'],
+    'type': ['type', 'page type', 'item type'],
+    'parent': ['parent', 'parent page', 'parent page / links to'],
+    'url': ['address', 'url', 'page url', 'final url', 'recommended url path', 'url path'],
+    'title': ['title 1', 'title', 'page title', 'title tag'],
+    'h1': ['h1-1', 'h1', 'h1 1'],
+}
+TYPE_WORDS = {'service': 'Service', 'services': 'Service', 'sub-service': 'Sub-Service', 'sub service': 'Sub-Service',
+              'subservice': 'Sub-Service', 'product': 'Product', 'products': 'Product', 'brand / device': 'Product',
+              'brand/device': 'Product', 'brand': 'Product', 'device': 'Product'}
 
+# (item, what the SEO does, what we ask the client for: blank when it is not a client ask)
 CHECKLIST = [
-    ('Accurate NAP', 'Business name, address and phone number are exactly the same as on the website and everywhere else.'),
-    ('Photos', 'Facility, team, exterior, interior, and results if approved.'),
-    ('Services', 'Add the services listed in section 2.'),
-    ('Products', 'Add the products listed in section 3.'),
-    ('Hours of operation', ''),
-    ('Website link', ''),
-    ('Booking link', 'Only when available. This depends on the categories chosen: confirm in the GBP dashboard.'),
-    ('Menu / services link', 'Only when available. This depends on the categories chosen: confirm in the GBP dashboard.'),
-    ('Accessibility', ''),
-    ('Social accounts', ''),
-    ('Business description', ''),
+    ('Accurate NAP', 'Business name, address and phone number are exactly the same as on the website and everywhere else.',
+     'Confirm your exact business name, address and phone number as they should appear everywhere.'),
+    ('Photos', 'Facility, team, exterior, interior, and results if approved.',
+     'Send photos of the facility (inside and outside) and the team, and results photos you have approved for use.'),
+    ('Services', 'Add the rows marked Yes on the Services tab.', ''),
+    ('Products', 'Add the rows marked Yes on the Products tab.', ''),
+    ('Hours of operation', '', 'Confirm your opening hours, including holiday hours.'),
+    ('Website link', '', ''),
+    ('Booking link', 'Only when available. This depends on the categories chosen: confirm in the GBP dashboard.',
+     'Send your online booking link, if you have one.'),
+    ('Menu / services link', 'Only when available. This depends on the categories chosen: confirm in the GBP dashboard.', ''),
+    ('Accessibility', '', 'Tell us which accessibility features you have (for example a wheelchair-accessible entrance, parking or restroom).'),
+    ('Social accounts', '', 'Send links to your social media accounts.'),
+    ('Business description', '', ''),
 ]
 
 
@@ -118,16 +140,10 @@ def load_exports(specs, business):
     return exports, problems
 
 
-# ------------------------------------------------------------------ roadmap
-def read_roadmap(path):
-    """Returns (rows, problems). rows: {page, level, parent, source}. Service / Sub-Service / Brand / Device only."""
+# ------------------------------------------------------------------ services source
+def read_roadmap(xl, path):
+    """Content roadmap workbook. Returns (rows, problems). Service / Sub-Service / Brand / Device rows only."""
     problems, rows = [], []
-    try:
-        xl = pd.ExcelFile(path)
-    except Exception as e:
-        return [], [f'{path}: could not be read ({e})']
-    if 'Roadmap' not in xl.sheet_names:
-        return [], [f'{path}: no "Roadmap" tab. This is not a new-site content roadmap workbook.']
     tabs = [('Roadmap', 0, 'Roadmap')]
     if CUT_TAB in xl.sheet_names:
         tabs.append((CUT_TAB, 1, 'Cut for the 50-page cap'))     # the cut tab has an instruction row above its headers
@@ -140,10 +156,115 @@ def read_roadmap(path):
             continue
         for _, r in df.iterrows():
             lvl = s(r['Page type'])
+            lvl = 'Product' if lvl == 'Brand / Device' else lvl
             if lvl in SERVICE_LEVELS + PRODUCT_LEVELS and s(r['Page']):
-                rows.append({'page': s(r['Page']), 'level': lvl, 'source': source,
+                rows.append({'name': s(r['Page']), 'type': lvl, 'source': source,
                              'parent': s(r.get('Parent page / links to', ''))})
     return rows, problems
+
+
+def read_table(df, path):
+    """A list of services and products, or any table of site pages. Returns (rows, problems).
+    Name and type are prefilled only when the file has them; Claude fills the rest in items.tsv."""
+    df.columns = [str(c).strip() for c in df.columns]
+    low = {c.lower(): c for c in df.columns}
+    col = {k: next((low[n] for n in names if n in low), None) for k, names in REF_COLS.items()}
+    if not any(col[k] for k in ('name', 'url', 'title', 'h1')):
+        return [], [f'{path}: no column naming the services or pages. Expected one of: '
+                    + ', '.join(REF_COLS['name'] + REF_COLS['url'] + REF_COLS['title'] + REF_COLS['h1'])]
+    rows, seen = [], set()
+    for _, r in df.iterrows():
+        ref = {k: s(r[c]) if c else '' for k, c in col.items()}
+        if not any(ref[k] for k in ('name', 'url', 'title', 'h1')):
+            continue
+        key = tuple(norm(ref[k]) for k in ('name', 'url', 'title', 'h1'))
+        if key in seen:
+            continue
+        seen.add(key)
+        rows.append({'name': ref['name'], 'type': TYPE_WORDS.get(norm(ref['type']), ''), 'parent': ref['parent'],
+                     'source': ref['url'] or Path(path).name, 'url': ref['url'], 'title': ref['title'], 'h1': ref['h1'],
+                     'source_type': ref['type']})
+    return rows, []
+
+
+def read_source(path):
+    """Returns (rows, kind, problems). kind is 'roadmap' or 'table'."""
+    if not os.path.exists(path):
+        return [], '', [f'{path}: file not found']
+    try:
+        if path.lower().endswith(('.xlsx', '.xlsm', '.xls')):
+            xl = pd.ExcelFile(path)
+            if 'Roadmap' in xl.sheet_names:
+                rows, p = read_roadmap(xl, path)
+                return rows, 'roadmap', p
+            rows, p = read_table(xl.parse(xl.sheet_names[0], dtype=str).fillna(''), path)
+            return rows, 'table', p
+        sep = '\t' if path.lower().endswith('.tsv') else ','
+        rows, p = read_table(pd.read_csv(path, sep=sep, dtype=str, keep_default_na=False, encoding='utf-8-sig'), path)
+        return rows, 'table', p
+    except Exception as e:
+        return [], '', [f'{path}: could not be read ({e})']
+
+
+def taxonomy_hints():
+    """[(level, label, regex)] from the bundled Service Taxonomy, most specific level first. A hint only, never required."""
+    if not TAXONOMY.exists():
+        return []
+    try:
+        t = pd.read_excel(TAXONOMY, sheet_name='Taxonomy', dtype=str).fillna('')
+    except Exception:
+        return []
+    order = {'Brand / Device': 0, 'Sub-Service': 1, 'Service': 2, 'Concern': 3}
+    out = []
+    for _, r in t.iterrows():
+        lvl = r['Level']
+        if lvl not in order:
+            continue
+        name = r[lvl] if lvl in r else ''
+        label = f'{lvl}: {name}' + (f' ({r["Service"]})' if lvl in ('Sub-Service', 'Brand / Device') and r['Service'] else '')
+        pats = [p for p in [r['Match Terms (regex)'], re.escape(name.lower()) if name else ''] if p]
+        for p in pats:
+            try:
+                out.append((order[lvl], label, re.compile(p, re.I)))
+            except re.error:
+                pass
+    return sorted(out, key=lambda x: x[0])
+
+
+def hint_for(row, hints):
+    text = ' '.join([row.get('name', ''), row.get('h1', ''), row.get('title', ''),
+                     re.sub(r'[-_/]+', ' ', re.sub(r'^https?://[^/]+', '', row.get('url', '')))])
+    for _, label, rx in hints:
+        if rx.search(text):
+            return label
+    return ''
+
+
+def read_items(path):
+    """Reads items.tsv after Claude has filled it. Returns rows or stops with every problem listed."""
+    df = pd.read_csv(path, sep='\t', dtype=str, keep_default_na=False)
+    errs, rows, seen, skipped = [], [], {}, []
+    for i, r in df.iterrows():
+        t, name = s(r['type']), s(r['name'])
+        where = name or s(r.get('url', '')) or s(r.get('h1', '')) or f'row {i + 2}'
+        if t not in ITEM_TYPES:
+            errs.append(f'{where}: type "{t}" must be one of {", ".join(ITEM_TYPES)}')
+            continue
+        if t == SKIP:
+            skipped.append({k: s(r.get(k, '')) for k in ('url', 'title', 'h1', 'name', 'taxonomy_hint')})
+            continue
+        if not name:
+            errs.append(f'{where}: tagged {t} but the name is blank')
+            continue
+        grp = 'Product' if t in PRODUCT_LEVELS else 'Service'
+        if (grp, norm(name)) in seen:
+            errs.append(f'"{name}" is listed twice as a {grp.lower()} ({seen[(grp, norm(name))]} and {where}): tag one of them skip')
+            continue
+        seen[(grp, norm(name))] = s(r.get('url', '')) or where
+        rows.append({'page': name, 'level': t, 'parent': s(r['parent']), 'source': s(r['source'])})
+    if errs:
+        sys.exit('Stop, fix these rows in items.tsv:\n- ' + '\n- '.join(errs))
+    return rows, skipped
 
 
 # ------------------------------------------------------------------ category counting
@@ -197,13 +318,16 @@ def recommend(counts, matched_cats):
 # ------------------------------------------------------------------ commands
 def cmd_preflight(a):
     fails, warns = [], []
-    if not a.roadmap:
-        fails.append('the content roadmap workbook (.xlsx from new-site-content-roadmap) is missing')
-        rows = []
+    rows, kind = [], ''
+    if not a.source:
+        fails.append('the services source is missing: a content roadmap workbook, a list of services and products, '
+                     'or a CSV / xlsx listing the site\'s pages')
     else:
-        rows, p = read_roadmap(a.roadmap)
+        rows, kind, p = read_source(a.source)
         fails += p
-        if not p and not any(r['level'] in SERVICE_LEVELS for r in rows):
+        if not p and not rows:
+            fails.append(f'{a.source}: no rows to read')
+        elif not p and kind == 'roadmap' and not any(r['type'] in SERVICE_LEVELS for r in rows):
             fails.append('the roadmap has no Service or Sub-Service rows')
     if not a.gbp:
         fails.append('no Pleper Search Export files: send one per priority search, each labelled with its specialty')
@@ -230,29 +354,51 @@ def cmd_preflight(a):
     if exports:
         lines += ['', '## Exports'] + [f'- {e["specialty"]} | {e["search"]}: {len(e["businesses"])} businesses' for e in exports]
     if rows:
-        lines += ['', f'Roadmap: {sum(r["level"] in SERVICE_LEVELS for r in rows)} services / sub-services, '
-                      f'{sum(r["level"] in PRODUCT_LEVELS for r in rows)} brands / devices']
+        if kind == 'roadmap':
+            lines += ['', f'Source: content roadmap. {sum(r["type"] in SERVICE_LEVELS for r in rows)} services / sub-services, '
+                          f'{sum(r["type"] in PRODUCT_LEVELS for r in rows)} brands / devices']
+        else:
+            lines += ['', f'Source: list or page table, {len(rows)} rows. Name given on {sum(bool(r["name"]) for r in rows)}, '
+                          f'type given on {sum(bool(r["type"]) for r in rows)}. Claude tags the rest in items.tsv']
     Path(a.out).mkdir(parents=True, exist_ok=True)
     Path(a.out, 'preflight.md').write_text('\n'.join(lines) + '\n', encoding='utf-8')
     print('\n'.join(lines))
     sys.exit(1 if fails else 0)
 
 
-def _load_all(a):
-    rows, p1 = read_roadmap(a.roadmap)
-    exports, p2 = load_exports(a.gbp, a.business)
-    if p1 + p2:
-        sys.exit('Stop: ' + '; '.join(p1 + p2))
-    return rows, exports
+def _load_exports(a):
+    exports, p = load_exports(a.gbp, a.business)
+    if p:
+        sys.exit('Stop: ' + '; '.join(p))
+    return exports
+
+
+def cmd_items(a):
+    rows, kind, p = read_source(a.source)
+    if p:
+        sys.exit('Stop: ' + '; '.join(p))
+    hints = taxonomy_hints() if kind == 'table' else []
+    out = Path(a.out)
+    out.mkdir(parents=True, exist_ok=True)
+    cols = ['name', 'type', 'parent', 'source', 'taxonomy_hint', 'url', 'title', 'h1', 'source_type']
+    recs = [{**{c: r.get(c, '') for c in cols}, 'taxonomy_hint': hint_for(r, hints) if hints else ''} for r in rows]
+    pd.DataFrame(recs, columns=cols).to_csv(out / 'items.tsv', sep='\t', index=False)
+    todo = sum(1 for r in recs if not r['name'] or not r['type'])
+    print(f'Wrote {out / "items.tsv"}: {len(recs)} rows ({kind}). Rows still needing a name or type: {todo}.')
+    if kind == 'table':
+        print(f'Taxonomy hints found for {sum(bool(r["taxonomy_hint"]) for r in recs)} rows (a hint only).')
 
 
 def cmd_categories(a):
-    rows, exports = _load_all(a)
+    rows, _ = read_items(a.items)
+    exports = _load_exports(a)
     counts = count_categories(exports, a.business)
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     (out / 'categories.json').write_text(json.dumps(counts, indent=2), encoding='utf-8')
     services = [r for r in rows if r['level'] in SERVICE_LEVELS]
+    if not services:
+        sys.exit('Stop: no row in items.tsv is tagged Service or Sub-Service')
     pd.DataFrame([{'page': r['page'], 'level': r['level'], 'parent': r['parent'], 'source': r['source'], 'category': ''}
                   for r in services]).to_csv(out / 'service_match.tsv', sep='\t', index=False)
     products = [r for r in rows if r['level'] in PRODUCT_LEVELS]
@@ -286,7 +432,7 @@ def read_descriptions(path, rows):
     have = set(zip(df['type'], df['name']))
     errs = []
     if want != have:
-        errs.append('descriptions.tsv does not list the same services and products as the roadmap. Run categories again')
+        errs.append('descriptions.tsv does not list the same services and products as items.tsv. Run categories again')
     for _, r in df.iterrows():
         title, desc, kind = r['title'].strip(), r['description'].strip(), r['type']
         if not title or not desc:
@@ -304,52 +450,135 @@ def read_descriptions(path, rows):
     return df
 
 
-def build_sheet(df, path):
+SHEET_TABS = ('Categories', 'Services', 'Products', 'Skipped rows', 'Checklist')
+PER_SEARCH = 'Top 3 per search'
+USE_VALUES = ('Primary', 'Yes', 'No')
+
+
+def why_line(kind, services):
+    svc = ', '.join(services[:3]) + (' and more' if len(services) > 3 else '')
+    if kind == 'Primary':
+        return f'The main category most local competitors use, and it fits {svc}.'
+    if kind == 'Recommended':
+        return f'Commonly used by local competitors, and it fits {svc}.'
+    return ''
+
+
+def build_review_sheet(d, desc, path):
+    """The SEO's review sheet: everything to confirm and implement. The client document is built from it later."""
     from openpyxl import Workbook
     from openpyxl.formatting.rule import FormulaRule
     from openpyxl.styles import Alignment, Font, PatternFill
     from openpyxl.utils import get_column_letter
+    from openpyxl.worksheet.datavalidation import DataValidation
     wb = Workbook()
     head = PatternFill('solid', fgColor='1F3864')
+    edit = PatternFill('solid', fgColor='FFF2CC')
     red = PatternFill('solid', bgColor='F4CCCC', fgColor='F4CCCC')
 
-    def tab(ws, kind, cols, widths):
-        sub = df[df['type'] == kind]
-        ws.append(cols)
-        for c in ws[1]:
+    def header(ws, row, cols, widths=None):
+        for j, h in enumerate(cols, 1):
+            c = ws.cell(row, j, h)
             c.font, c.fill, c.alignment = Font(bold=True, color='FFFFFF'), head, Alignment(wrap_text=True, vertical='center')
-        for i, (_, r) in enumerate(sub.iterrows(), 2):
-            if kind == 'Service':
-                ws.append([r['title'], r['description'], f'=LEN(B{i})', r['parent'], r['source']])
-            else:
-                ws.append([r['title'], r['description'], f'=LEN(A{i})', f'=LEN(B{i})', r['parent'], r['source']])
-            for c in ws[i]:
-                c.alignment = Alignment(wrap_text=True, vertical='top')
-        for j, w in enumerate(widths, 1):
-            ws.column_dimensions[get_column_letter(j)].width = w
-        ws.freeze_panes = 'A2'
-        return len(sub) + 1
+        if widths:
+            for j, w in enumerate(widths, 1):
+                ws.column_dimensions[get_column_letter(j)].width = w
 
+    def body(ws, row, values, editable=()):
+        for j, v in enumerate(values, 1):
+            c = ws.cell(row, j, v)
+            c.alignment = Alignment(wrap_text=True, vertical='top')
+            if j in editable:
+                c.fill = edit
+
+    def use_list(ws, rng, values):
+        dv = DataValidation(type='list', formula1='"' + ','.join(values) + '"', allow_blank=False)
+        ws.add_data_validation(dv)
+        dv.add(rng)
+
+    # Categories
     ws = wb.active
-    ws.title = 'Services'
-    n = tab(ws, 'Service', ['Service', f'Description (max {SERVICE_DESC_MAX} characters)', 'Description characters', 'Parent page', 'Roadmap tab'],
-            [30, 80, 14, 24, 22])
-    ws.conditional_formatting.add(f'C2:C{n}', FormulaRule(formula=[f'$C2>{SERVICE_DESC_MAX}'], fill=red))
-    ws2 = wb.create_sheet('Products')
-    n = tab(ws2, 'Product', [f'Product name (max {PRODUCT_NAME_MAX} characters)', f'Description (max {PRODUCT_DESC_MAX} characters)',
-                              'Name characters', 'Description characters', 'Parent page', 'Roadmap tab'], [32, 80, 12, 14, 24, 22])
-    ws2.conditional_formatting.add(f'C2:C{n}', FormulaRule(formula=[f'$C2>{PRODUCT_NAME_MAX}'], fill=red))
-    ws2.conditional_formatting.add(f'D2:D{n}', FormulaRule(formula=[f'$D2>{PRODUCT_DESC_MAX}'], fill=red))
+    ws.title = 'Categories'
+    cols = ['Use?', 'Specialty', 'Category', 'Recommendation', 'Why (shown to the client)', 'In top 3 of searches',
+            'Competitor uses', 'As primary', 'Matching services', "On client's profile"]
+    header(ws, 1, cols, [10, 18, 26, 22, 48, 11, 11, 10, 36, 12])
+    r = 2
+    has = {norm(x) for x in d['client_has']}
+    for spec, rec in d['rec'].items():
+        for k in rec['recommended'] + rec['no_service']:
+            i = rec['info'][k]
+            svcs = d['cat_services'].get(norm(k), [])
+            kind = 'Primary' if k == rec['primary'] else ('Recommended' if k in rec['recommended'] else 'Not recommended: no matching service')
+            use = 'Primary' if kind == 'Primary' else ('Yes' if kind == 'Recommended' else 'No')
+            prof = ('Has it' if norm(k) in has else 'Missing') if d['client_known'] else ''
+            body(ws, r, [use, spec, k, kind, why_line(kind, svcs), f'{i["exports"]} of {rec["n_exports"]}', i['competitors'],
+                         i['primary'], '; '.join(svcs), prof], editable=(1, 5))
+            r += 1
+    use_list(ws, f'A2:A{max(r - 1, 2)}', USE_VALUES)
+    r += 1
+    ws.cell(r, 1, PER_SEARCH).font = Font(bold=True)
+    r += 1
+    header(ws, r, ['', 'Specialty', 'Search', 'Category', 'Competitor uses', 'As primary', 'Competitors in search', 'Tied with next'])
+    for c in d['counts']:
+        for t in c['top']:
+            r += 1
+            body(ws, r, ['', c['specialty'], c['search'], t['category'], t['competitors'], t['primary'], c['n_competitors'],
+                         'Yes' if t['tied_with_next'] else ''])
+    ws.freeze_panes = 'A2'
+
+    # Services and Products
+    def item_tab(title, kind, cols, widths, limits):
+        w = wb.create_sheet(title)
+        header(w, 1, cols, widths)
+        sub = desc[desc['type'] == kind]
+        for i, (_, x) in enumerate(sub.iterrows(), 2):
+            if kind == 'Service':
+                body(w, i, ['Yes', x['title'], x['description'], f'=LEN(C{i})', x['level'], x['parent'],
+                            d['cat_of'].get(x['name']) or 'None', x['source']], editable=(1, 2, 3))
+            else:
+                body(w, i, ['Yes', x['title'], x['description'], f'=LEN(B{i})', f'=LEN(C{i})', x['parent'], x['source']],
+                     editable=(1, 2, 3))
+        n = len(sub) + 1
+        if n > 1:
+            use_list(w, f'A2:A{n}', ('Yes', 'No'))
+            for col, lim in limits:
+                w.conditional_formatting.add(f'{col}2:{col}{n}', FormulaRule(formula=[f'${col}2>{lim}'], fill=red))
+        w.freeze_panes = 'B2'
+
+    item_tab('Services', 'Service', ['Use?', 'Service', f'Description (max {SERVICE_DESC_MAX} characters)', 'Description characters',
+                                     'Type', 'Parent', 'Matched category', 'Source'], [8, 28, 70, 12, 12, 20, 22, 30],
+             [('D', SERVICE_DESC_MAX)])
+    item_tab('Products', 'Product', ['Use?', f'Product name (max {PRODUCT_NAME_MAX} characters)', f'Description (max {PRODUCT_DESC_MAX} characters)',
+                                     'Name characters', 'Description characters', 'Parent', 'Source'], [8, 30, 70, 11, 12, 20, 30],
+             [('D', PRODUCT_NAME_MAX), ('E', PRODUCT_DESC_MAX)])
+
+    # Skipped rows (lists and page tables only)
+    if d['kind'] != 'roadmap':
+        w = wb.create_sheet('Skipped rows')
+        header(w, 1, ['URL', 'Title', 'H1', 'Name', 'Taxonomy hint'], [45, 40, 32, 20, 32])
+        for i, x in enumerate(d['skipped'], 2):
+            body(w, i, [x['url'], x['title'], x['h1'], x['name'], x['taxonomy_hint']])
+        w.freeze_panes = 'A2'
+
+    # Checklist
+    w = wb.create_sheet('Checklist')
+    header(w, 1, ['Item', 'What to do', 'Ask the client (shown to the client; blank = not asked)', 'Status', 'Notes'], [22, 50, 55, 14, 30])
+    for i, (item, hint, ask) in enumerate(CHECKLIST, 2):
+        body(w, i, [item, hint, ask, '', ''], editable=(3, 4, 5))
+    use_list(w, f'D2:D{len(CHECKLIST) + 1}', ('To do', 'In progress', 'Done'))
+    w.freeze_panes = 'A2'
     wb.save(path)
 
 
 def cmd_build(a):
-    rows, exports = _load_all(a)
+    rows, skipped = read_items(a.items)
+    exports = _load_exports(a)
+    kind = 'roadmap' if a.source and read_source(a.source)[1] == 'roadmap' else 'table'
     counts = count_categories(exports, a.business)
     match = read_match(a.match, counts)
     services = [r for r in rows if r['level'] in SERVICE_LEVELS]
     if set(match['page']) != {r['page'] for r in services}:
-        sys.exit('Stop: service_match.tsv does not list the same services as the roadmap. Run categories again.')
+        sys.exit('Stop: service_match.tsv does not list the same services as items.tsv. Run categories again.')
     cat_of = dict(zip(match['page'], match['category']))
     matched = {norm(v) for v in cat_of.values() if v}
     rec = recommend(counts, matched)
@@ -359,23 +588,24 @@ def cmd_build(a):
             cat_services.setdefault(norm(c), []).append(pg)
     client_has = {norm(c) for ex in counts for c in (ex['client_categories'] or [])}
     client_known = any(ex['client_categories'] is not None for ex in counts)
-    data = {'client': a.client, 'business': a.business, 'client_known': client_known, 'counts': counts,
-            'rec': rec, 'cat_services': cat_services, 'client_has': sorted(client_has), 'services': services,
-            'cat_of': cat_of, 'products': [r for r in rows if r['level'] in PRODUCT_LEVELS]}
-    # checks
+    level = {r['page']: r['level'] for r in rows}
+    desc = read_descriptions(a.descriptions, rows)
+    desc['level'] = desc['name'].map(level).fillna('')
+    data = {'kind': kind, 'client_known': client_known, 'counts': counts, 'rec': rec, 'cat_services': cat_services,
+            'client_has': sorted(client_has), 'cat_of': cat_of, 'skipped': skipped}
     checks = [
         ('every export has at most %d categories listed' % TOP_N, all(len(c['top']) <= TOP_N for c in counts)),
         ('every recommended category has a matched service', all(norm(k) in matched for r in rec.values() for k in r['recommended'])),
         ('no category is both recommended and flagged', all(not set(r['recommended']) & set(r['no_service']) for r in rec.values())),
-        ('every service is in the document once', len({r['page'] for r in services}) == len(services)),
+        ('every service is in the sheet once', len({r['page'] for r in services}) == len(services)),
     ]
-    desc = read_descriptions(a.descriptions, rows)
-    build_docx(data, a.out)
-    build_sheet(desc, a.sheet)
-    print(f'Wrote {a.out} and {a.sheet}')
+    build_review_sheet(data, desc, a.sheet)
+    print(f'Wrote {a.sheet}')
     for spec, r in rec.items():
         print(f'{spec}: primary {r["primary"] or "none suggested"}; recommended {len(r["recommended"])}; no matching service {len(r["no_service"])}')
     print(f'Services without a category: {sum(1 for v in cat_of.values() if not v)} of {len(cat_of)}')
+    if kind != 'roadmap':
+        print(f'Skipped rows: {len(skipped)}')
     bad = False
     for n, ok in checks:
         print(('PASS ' if ok else 'FAIL ') + n)
@@ -383,161 +613,145 @@ def cmd_build(a):
     sys.exit(1 if bad else 0)
 
 
-# ------------------------------------------------------------------ document
-def build_docx(d, path):
-    from docx import Document
-    from docx.enum.text import WD_ALIGN_PARAGRAPH
-    from docx.oxml import OxmlElement
-    from docx.oxml.ns import qn
-    from docx.shared import Pt, RGBColor
+# ------------------------------------------------------------------ client document
+def read_review_sheet(path):
+    """Reads the SEO's edited review sheet. Returns (data, problems)."""
+    from openpyxl import load_workbook
+    wb = load_workbook(path, data_only=False)
+    probs = []
+    for t in ('Categories', 'Services', 'Products', 'Checklist'):
+        if t not in wb.sheetnames:
+            probs.append(f'no "{t}" tab: this is not a GBP setup review sheet')
+    if probs:
+        return None, probs
 
+    def rows_of(ws, stop=None):
+        heads = [s(c.value) for c in ws[1]]
+        out = []
+        for row in ws.iter_rows(min_row=2, values_only=True):
+            if stop and s(row[0]) == stop:
+                break
+            rec = {h: s(v) for h, v in zip(heads, row) if h}
+            if any(rec.values()):
+                out.append(rec)
+        return out
+
+    def col(rec, start):
+        return next((v for k, v in rec.items() if k.startswith(start)), '')
+
+    cats = [c for c in rows_of(wb['Categories'], stop=PER_SEARCH) if c.get('Category')]
+    for c in cats:
+        if c.get('Use?') not in USE_VALUES:
+            probs.append(f'Categories: "{c["Category"]}" has Use? "{c.get("Use?")}" (use Primary, Yes or No)')
+        elif c['Use?'] != 'No' and not c.get('Why (shown to the client)'):
+            probs.append(f'Categories: "{c["Category"]}" is used but its Why is blank')
+    specs = []
+    for c in cats:
+        if c['Specialty'] not in specs:
+            specs.append(c['Specialty'])
+    for sp in specs:
+        n = sum(1 for c in cats if c['Specialty'] == sp and c.get('Use?') == 'Primary')
+        if n != 1:
+            probs.append(f'Categories: {sp} has {n} rows marked Primary (mark exactly one)')
+    items = {}
+    for t, name_start in (('Services', 'Service'), ('Products', 'Product name')):
+        lst = []
+        for x in rows_of(wb[t]):
+            u = x.get('Use?', '')
+            if u not in ('Yes', 'No'):
+                probs.append(f'{t}: "{col(x, name_start)}" has Use? "{u}" (use Yes or No)')
+            elif u == 'Yes' and col(x, name_start):
+                lst.append(col(x, name_start))
+        items[t] = lst
+    asks = [(x['Item'], col(x, 'Ask the client')) for x in rows_of(wb['Checklist'])
+            if col(x, 'Ask the client') and x.get('Status') != 'Done']
+    return {'cats': cats, 'specs': specs, 'services': items['Services'], 'products': items['Products'], 'asks': asks}, probs
+
+
+def cmd_client_doc(a):
+    d, probs = read_review_sheet(a.sheet)
+    if probs:
+        sys.exit('Stop, fix these in the review sheet:\n- ' + '\n- '.join(probs))
+    from docx import Document
+    from docx.shared import Pt, RGBColor
     doc = Document()
     st = doc.styles['Normal']
-    st.font.name, st.font.size = 'Arial', Pt(10.5)
+    st.font.name, st.font.size = 'Arial', Pt(11)
     for name, size in (('Title', 22), ('Heading 1', 16), ('Heading 2', 13)):
         h = doc.styles[name]
         h.font.name, h.font.size, h.font.color.rgb = 'Arial', Pt(size), RGBColor(0x1F, 0x38, 0x64)
+    doc.add_heading(f'Google Business Profile plan: {a.client}', 0)
+    doc.add_paragraph('This is what we will set up on your Google Business Profile, and what we need from you to finish it.')
 
-    def shade(cell, color):
-        tcPr = cell._tc.get_or_add_tcPr()
-        sh = OxmlElement('w:shd')
-        sh.set(qn('w:val'), 'clear')
-        sh.set(qn('w:color'), 'auto')
-        sh.set(qn('w:fill'), color)
-        tcPr.append(sh)
+    doc.add_heading('1. Your categories', 1)
+    doc.add_paragraph('Categories tell Google what your business is and which searches to show it for. '
+                      'The primary category matters most.')
+    multi = len(d['specs']) > 1
+    for sp in d['specs']:
+        if multi:
+            doc.add_heading(sp, 2)
+        used = [c for c in d['cats'] if c['Specialty'] == sp and c['Use?'] in ('Primary', 'Yes')]
+        for c in sorted(used, key=lambda c: c['Use?'] != 'Primary'):
+            p = doc.add_paragraph(style='List Bullet')
+            p.add_run(c['Category']).bold = True
+            tags = (['primary'] if c['Use?'] == 'Primary' else []) + (['new'] if c.get("On client's profile") == 'Missing' else [])
+            if tags:
+                p.add_run(f' ({", ".join(tags)})')
+            p.add_run(f': {c["Why (shown to the client)"]}')
 
-    def table(headers, rows, widths=None):
-        t = doc.add_table(rows=1, cols=len(headers))
-        t.style = 'Table Grid'
-        for i, h in enumerate(headers):
-            c = t.rows[0].cells[i]
-            c.text = ''
-            run = c.paragraphs[0].add_run(h)
-            run.bold = True
-            run.font.color.rgb = RGBColor(0xFF, 0xFF, 0xFF)
-            shade(c, '1F3864')
-        for r in rows:
-            cells = t.add_row().cells
-            for i, v in enumerate(r):
-                cells[i].text = s(v)
-        if widths is None:
-            widths = [6.5 / len(headers)] * len(headers)
-        if widths:
-            from docx.shared import Inches
-            t.autofit = False
-            for row in t.rows:
-                for i, w in enumerate(widths):
-                    row.cells[i].width = Inches(w)
-        doc.add_paragraph()
-        return t
-
-    def note(text, color='FFF2CC'):
-        t = doc.add_table(rows=1, cols=1)
-        t.style = 'Table Grid'
-        c = t.rows[0].cells[0]
-        c.text = text
-        shade(c, color)
-        doc.add_paragraph()
-
-    doc.add_heading(f'Google Business Profile setup: {d["client"]}', 0)
-    note('This is a draft. Every category, service and product here is a recommendation built from competitor data and the content '
-         'roadmap. The SEO must confirm each one is correct for this business before it goes into the profile.')
-
-    # 1. Categories
-    doc.add_heading('1. Categories', 1)
-    doc.add_paragraph('For each local search export we took the three categories most competitors use (any of their five category '
-                      'slots). Categories that also match one of the client\'s services make the final recommendation below.')
-    for spec, r in d['rec'].items():
-        doc.add_heading(spec, 2)
-        p = doc.add_paragraph()
-        p.add_run('Suggested primary category: ').bold = True
-        p.add_run(r['primary'] or 'none suggested (no competitor in the exports uses a matching category as its primary)')
-        rows = []
-        for k in r['recommended']:
-            i = r['info'][k]
-            svc = '; '.join(d['cat_services'].get(norm(k), []))
-            has = ''
-            if d['client_known']:
-                has = 'Has it' if norm(k) in {norm(x) for x in d['client_has']} else 'Missing'
-            rows.append([k, f'{i["exports"]} of {r["n_exports"]}', i['competitors'], i['primary'], svc] + ([has] if d['client_known'] else []))
-        if rows:
-            table(['Recommended category', 'In top 3 of exports', 'Competitor uses (total)', 'As primary (total)', 'Matching services'] +
-                  (['On client\'s profile'] if d['client_known'] else []), rows,
-                  [1.5, 0.8, 0.9, 0.8, 1.7, 0.8] if d['client_known'] else [1.7, 0.9, 1.0, 0.9, 2.0])
-        else:
-            doc.add_paragraph('No category in the top 3 of these exports matched a service on the roadmap.')
-        if r['no_service']:
-            p = doc.add_paragraph()
-            p.add_run('Competitors use these, but no roadmap service matches, so they are not recommended: ').bold = True
-            p.add_run('; '.join(r['no_service']) + '. Add one only if the client really offers the service.')
-        doc.add_paragraph()
-        for c in [c for c in d['counts'] if c['specialty'] == spec]:
-            p = doc.add_paragraph()
-            p.add_run(f'Search "{c["search"]}" ({c["n_competitors"]} competitors): ').bold = True
-            p.add_run('; '.join(f'{t["category"]} ({t["competitors"]} use it, {t["primary"]} as primary)' + (', tied with the next category' if t['tied_with_next'] else '')
-                                for t in c['top']))
-    unmatched = [pg for pg, c in d['cat_of'].items() if not c]
-    doc.add_heading('Services with no matching GBP category', 2)
-    if unmatched:
-        doc.add_paragraph('None of the top categories fit these services. The SEO decides whether a category is needed for them, '
-                          'or whether they only go in the Services list.')
-        for pg in unmatched:
-            doc.add_paragraph(pg, style='List Bullet')
-    else:
-        doc.add_paragraph('Every service matched a category.')
-
-    # 2. Services
-    doc.add_heading('2. Services', 1)
-    doc.add_paragraph('From the Service and Sub-Service rows of the content roadmap, including pages cut from the 50-page cap '
-                      '(a GBP list has no page cap). Services the client does not offer are not on the roadmap, so they are not here.')
-    table(['Service', 'Type', 'Parent page', 'Matched category', 'Roadmap tab'],
-          [[r['page'], r['level'], r['parent'], d['cat_of'].get(r['page']) or 'None', r['source']] for r in d['services']])
-
-    # 3. Products
-    doc.add_heading('3. Products', 1)
+    doc.add_heading('2. Services and products we will add', 1)
+    if d['services']:
+        doc.add_heading('Services', 2)
+        for x in d['services']:
+            doc.add_paragraph(x, style='List Bullet')
     if d['products']:
-        doc.add_paragraph('From the Brand / Device rows of the content roadmap.')
-        table(['Product', 'Parent page', 'Roadmap tab'], [[r['page'], r['parent'], r['source']] for r in d['products']])
-    else:
-        doc.add_paragraph('The roadmap has no Brand / Device rows. Add products here only if the client sells them.')
+        doc.add_heading('Products', 2)
+        for x in d['products']:
+            doc.add_paragraph(x, style='List Bullet')
+    if not d['services'] and not d['products']:
+        doc.add_paragraph('None at this stage.')
 
-    # 4. Checklist
-    doc.add_heading('4. Everything else to complete the profile', 1)
-    for item, hint in CHECKLIST:
-        p = doc.add_paragraph()
-        p.add_run('☐  ' + item).bold = True
-        if hint:
-            p.add_run(': ' + hint)
-    doc.add_heading('Limits', 2)
-    for t in ('The exports list at most five categories per business, so a category a competitor has beyond its fifth is not counted.',
-              'Competitors are every other business in the exports. Businesses from another specialty can appear, so check the lists.',
-              'Category names are written as the exports show them. Pick the matching name in Google\'s own category list.',
-              'Nothing was looked up live. The counts are a snapshot of the exports.'):
-        doc.add_paragraph(t, style='List Bullet')
-    doc.save(path)
+    doc.add_heading('3. What we need from you', 1)
+    if d['asks']:
+        for _, ask in d['asks']:
+            doc.add_paragraph(ask, style='List Bullet')
+    else:
+        doc.add_paragraph('Nothing at the moment. We have everything we need.')
+    doc.save(a.out)
+    print(f'Wrote {a.out}: {sum(1 for c in d["cats"] if c["Use?"] != "No")} categories, {len(d["services"])} services, '
+          f'{len(d["products"])} products, {len(d["asks"])} requests')
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest='cmd', required=True)
-    for name in ('preflight', 'categories', 'build'):
+    p = sub.add_parser('client-doc')
+    p.add_argument('--sheet', required=True, help='the review sheet after the SEO has edited it')
+    p.add_argument('--client', required=True)
+    p.add_argument('--out', required=True, help='the client document (.docx)')
+    for name in ('preflight', 'items', 'categories', 'build'):
         p = sub.add_parser(name)
-        p.add_argument('--roadmap')
+        p.add_argument('--source', '--roadmap', dest='source', default='',
+                       help='content roadmap .xlsx, a list of services and products, or a CSV / xlsx of site pages')
         p.add_argument('--gbp', action='append', default=[], help='"Specialty|search words=export.json" (repeat the option)')
         p.add_argument('--business', default='', help='the client\'s exact GBP business name as written in the exports (optional)')
         if name == 'preflight':
             p.add_argument('--client', default='')
             p.add_argument('--out', default='work')
+        elif name == 'items':
+            p.add_argument('--out', default='work')
         elif name == 'categories':
+            p.add_argument('--items', required=True)
             p.add_argument('--out', default='work')
         else:
             p.add_argument('--client', required=True)
+            p.add_argument('--items', required=True)
             p.add_argument('--match', required=True)
             p.add_argument('--descriptions', required=True)
-            p.add_argument('--out', required=True, help='the Word document')
-            p.add_argument('--sheet', required=True, help='the services and products sheet (.xlsx)')
+            p.add_argument('--sheet', required=True, help='the SEO review sheet (.xlsx)')
     a = ap.parse_args()
-    {'preflight': cmd_preflight, 'categories': cmd_categories, 'build': cmd_build}[a.cmd](a)
+    {'preflight': cmd_preflight, 'items': cmd_items, 'categories': cmd_categories, 'build': cmd_build,
+     'client-doc': cmd_client_doc}[a.cmd](a)
 
 
 if __name__ == '__main__':
