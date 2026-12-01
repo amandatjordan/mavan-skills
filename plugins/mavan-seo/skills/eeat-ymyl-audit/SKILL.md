@@ -117,15 +117,14 @@ python $SKILL/scripts/audit.py build --config work/config.json --crawl CRAWL.csv
 
 Add the same `--sample-per-type` (and `--types`, `--max-per-type`, `--max` if used) as in Step 6. Read what it prints: every QA line must say PASS.
 
-Done when every check prints PASS and you have opened the workbook and checked: the Recommendations rollup reads as real findings (X of Y pages, by page type) with a next step and handoff on each; 5 rows of All Pages match the crawl; External Links Needed lists only pages with no credible source; no booking, Google, address or phone link appears on either link tab; External Link Issues rows have a real error (dead means 400 or higher; No shared words means none of the anchor's words appear in the destination's title or H1, or its URL when the crawler gave no title or H1); each claim is its own row.
+Done when every check prints PASS and you have opened the workbook and checked: the Recommendations tab opens with what each page type needs and how many of its pages are missing it (X of Y), has no preflight warnings or crawl notes, and every issue below it has a next step and handoff; 5 rows of All Pages match the crawl; External Links Needed lists only pages with no credible source; no booking, Google, address or phone link appears on either link tab; External Link Issues rows have a real error (dead means 400 or higher; No shared words means none of the anchor's words appear in the destination's title or H1, or its URL when the crawler gave no title or H1); each claim is its own row.
 
 ## Step 8: Report
 
 Send the workbook and reply in a few sentences:
-- Pages audited by page type, and the top High priority issues from the Recommendations tab, as written there.
+- Pages audited by page type, and what each page type is most often missing (from the table at the top of the Recommendations tab), then the High priority issues, as written there.
 - How many pages need a credible external source, how many external links have an issue, and how many claims need verifying.
 - What goes to Dev and what goes to Content.
-- The crawl notes, in plain words.
 - That anchor vs destination is a word match, so "No shared words" rows need a person's look before anyone changes a link.
 - The next step for the SEO: work the manual checks (sources and anchors, link decisions, claims), then hand off.
 
