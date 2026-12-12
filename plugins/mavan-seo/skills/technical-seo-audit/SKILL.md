@@ -54,9 +54,43 @@ Open 5 rows on each tab that has recommendations (Redirects, Broken URLs, Intern
 
 ## Step 5: Deliver
 
-Send the .xlsx. In the reply, briefly:
-- The issues found, High first, with the pages each affects (from the Checklist).
-- What the SEO confirms: redirect targets, pages to link from (plus anchor text and placement), canonicals, the new titles, H1s and meta descriptions, next steps for thin and duplicate content, and every priority on the Checklist.
-- The manual checks waiting on the Checklist, and the Core Web Vitals and Accessibility tabs for their findings.
-- The thin pages flagged as a possible template issue, if any.
-- The recommendations you doubted in Step 4, the priorities you set yourself in Step 1, and each WARN.
+Send the .xlsx. Then write the reply in this order, with these two headings word for word, so the SEO always knows what is theirs to do:
+
+1. **The report**, briefly: the issues found, High first, with the pages each affects (from the Checklist); the thin pages flagged as a possible template issue, if any; the priorities you set yourself in Step 1; each WARN.
+
+2. This section, listing every manual row on the Checklist with where to check it:
+
+```
+**The SEO has to do these (Claude can't)**
+All of these are on the Checklist tab, where the Source column says Manual:
+- Security issues and manual actions: Search Console > Security & Manual Actions
+- Indexing issues: Search Console > Indexing > Pages. [When Search Console exports were given: N not-indexed URLs are a real concern; start with those on the Indexing (Search Console) tab.]
+- Core Web Vitals: Search Console > Experience > Core Web Vitals, and PageSpeed Insights. Add findings to the Core Web Vitals tab
+- Accessibility: PageSpeed Insights. Add findings to the Accessibility tab
+- Sitemap submission: Search Console > Indexing > Sitemaps
+- robots.txt: domain/robots.txt
+- Forms: submit every form with a TEST entry; check the confirmation, that the thank-you page is noindex, and that the GA4 key event fires
+- llms.txt: domain/llms.txt, and https://www.rankability.com/tools/llms-txt-generator/
+- Broken or unplayable embeds: the live site [name the thin pages flagged as a possible template issue, if any]
+- Template-level technical issues: the live site [same]
+For each one, mark Issue found? Yes or No and set the priority.
+```
+
+3. This section, one line per tab that has rows, with its row count:
+
+```
+**Then review Claude's work**
+- Checklist: confirm or change every priority (Priority (SEO confirms) column)
+- Redirects: confirm or change each recommended URL (N rows)
+- Broken URLs: confirm or change each redirect target (N rows)
+- Internal Linking: confirm each page to link from and fill in the anchor text and placement (N rows)
+- Canonicals: confirm or change each recommended canonical (N rows)
+- Titles H1s Meta: write the missing and duplicate titles, H1s and meta descriptions (N rows)
+- Thin Content: decide the next step for each page (N rows)
+- Duplicate Content: decide the next step for each page (N rows)
+- External Links: replace or remove each link (N rows)
+- Other Sitebulb Hints: decide the fix for each (N rows)
+Start with: [the rows you doubted in Step 4, if any]
+```
+
+Leave out a line for a tab the workbook doesn't have. Take every count from the build's printed output, never from reading the workbook by eye.
