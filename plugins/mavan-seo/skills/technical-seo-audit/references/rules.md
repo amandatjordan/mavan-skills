@@ -11,6 +11,10 @@ Priority rule (Amanda, 2026-12-12):
 - **Medium**: ranking issues. Titles, H1s and meta descriptions missing or duplicated, thin and duplicate content, pages with one internal link, non-descriptive anchors.
 - **Low**: structural issues that don't affect rankings. Tag lengths, external links, broken bookmarks, URL formatting.
 
+## Page with the link
+
+In a hint export, **Parent URL** (Sitebulb's name), Linking URL and Source URL all mean the page the link is on. When the export has one of them, it fills the "Page with the link" (or "Page to edit") column, and the URL column is the page the link points to.
+
 ## What Claude does per group
 
 | Group (tab) | Recommendation |
