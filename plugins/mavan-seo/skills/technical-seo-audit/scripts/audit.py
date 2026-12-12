@@ -207,7 +207,8 @@ def is_live(p):
 
 def link_columns(df):
     """(page-with-link column, linked URL column, anchor column) for link-level exports, else Nones."""
-    src = find_col(df, 'Linking URL', 'Source URL', 'Source', 'From URL', 'Referring URL', 'Found On')
+    # Sitebulb hint exports name the page with the link "Parent URL"; link exports call it Linking or Source URL.
+    src = find_col(df, 'Parent URL', 'Linking URL', 'Source URL', 'Source', 'From URL', 'Referring URL', 'Found On')
     dst = find_col(df, 'Target URL', 'Destination URL', 'Destination', 'To URL', 'Link URL', 'Href')
     anc = find_col(df, 'Anchor Text', 'Anchor', 'Link Text', 'Alt Text')
     return src, dst, anc
@@ -384,11 +385,12 @@ def build(args):
                 add(group, [hint, r['linking'], subject, status, rec, how, step, r['details'], ''], hint,
                     subject, rec)
             elif group == 'Internal Linking':
-                incoming = not r['linking'] and any(w in hint.lower() for w in
-                                                    ('orphan', 'isolated', 'only one', 'no incoming', 'only receives'))
+                incoming = any(w in hint.lower() for w in
+                               ('orphan', 'isolated', 'only one', 'no incoming', 'only receives'))
                 if incoming:
                     p = pages.get(norm(subject))
-                    sugg = matcher.rank(page_words(p, subject), exclude={norm(subject)}, limit=LINK_FROM_SUGGESTIONS)
+                    sugg = matcher.rank(page_words(p, subject), exclude={norm(subject), norm(r['linking'])},
+                                        limit=LINK_FROM_SUGGESTIONS)
                     if not sugg:
                         add(group, [hint, '', subject, 'No page shares words with this page: SEO to choose',
                                     'Add a link to this page from a related page', r['details'], ''], hint, subject)
@@ -797,7 +799,7 @@ def prep(args):
             lines.append(f'STOP {os.path.basename(f)} has no URL column (URL / Address) and no Linking URL + Target URL')
         entries.append({'file': os.path.abspath(f), 'rows': len(df), 'columns': list(df.columns),
                         'hint': title or '', 'match_score': score, 'group': group, 'priority': prio,
-                        'link_level': bool(src and dst)})
+                        'link_level': bool(src and (dst or ucol))})
     state = {'site': args.site, 'urls': os.path.abspath(args.urls), 'hints': entries}
     with open(os.path.join(args.out, 'hints.json'), 'w', encoding='utf-8') as fh:
         json.dump(state, fh, indent=2)

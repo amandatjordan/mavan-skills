@@ -47,7 +47,8 @@ class TechnicalAuditTest(unittest.TestCase):
         write_csv(d / 'urls.csv', ['URL', 'HTTP Status Code', 'Indexable Status', 'Title', 'H1', 'Meta Description',
                                    'No. Content Words', 'Canonical URL', 'Redirect URL'], URLS)
         write_csv(d / 'Internal redirected URLs.csv', ['URL'], [[f'{SITE}/botox']])
-        write_csv(d / 'Broken internal URLs.csv', ['URL'], [[f'{SITE}/lip-fillers-old/']])
+        write_csv(d / 'Broken internal URLs.csv', ['URL', 'Parent URL'],
+                  [[f'{SITE}/lip-fillers-old/', f'{SITE}/blog/botox-aftercare/']])
         write_csv(d / 'URL is orphaned and was not found by the crawler.csv', ['URL'], [[f'{SITE}/services/peel/']])
         write_csv(d / 'Canonical points to a different internal URL.csv', ['URL'], [[f'{SITE}/copy-lip-filler/']])
         write_csv(d / 'URLs with duplicate page titles.csv', ['URL'], [[f'{SITE}/services/lip-filler/']])
@@ -95,6 +96,7 @@ class TechnicalAuditTest(unittest.TestCase):
     def test_broken_url_gets_closest_match(self):
         row = self.rows('Broken URLs')[0]
         self.assertEqual(row[4], f'{SITE}/services/lip-filler/')
+        self.assertEqual(row[1], f'{SITE}/blog/botox-aftercare/')  # Sitebulb's Parent URL = page with the link
 
     def test_orphan_gets_pages_to_link_from_never_itself_or_archives(self):
         recs = [r[1] for r in self.rows('Internal Linking') if r[0].startswith('URL is orphaned')]
