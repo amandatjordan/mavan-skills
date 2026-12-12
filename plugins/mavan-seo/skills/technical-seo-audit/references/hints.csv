@@ -1,0 +1,71 @@
+hint,group,priority
+Internal redirected URLs,Redirects,High
+Internal URL redirect broken (4XX or 5XX),Redirects,High
+Internal URL redirects back to itself,Redirects,High
+Internal URL is part of a chained redirect loop,Redirects,High
+Internal URL is part of a redirect chain,Redirects,High
+Internal redirects from trailing slash mismatch,Redirects,High
+Internal redirects from case normalization,Redirects,High
+Redirects using a Meta refresh,Redirects,High
+Has outgoing links to redirected URLs,Redirects,High
+Broken internal URLs,Broken URLs,High
+Has outgoing links to broken internal URLs,Broken URLs,High
+Has link to a URL with a 4XX or 5XX,Broken URLs,High
+URL is orphaned and was not found by the crawler,Internal Linking,High
+Isolated URL - only found via a noindex,follow,Internal Linking,High
+Pagination URL has no incoming internal links,Internal Linking,High
+Has outgoing links with malformed href data,Internal Linking,High
+Has link with a URL referencing LocalHost or 127.0.0.1,Internal Linking,High
+Has link with a URL referencing a local or UNC file path,Internal Linking,High
+Has only one followed internal linking URL,Internal Linking,Medium
+Only receives nofollow links or links from canonicalized URLs,Internal Linking,Medium
+Has incoming followed links that do not use descriptive anchor text,Internal Linking,Medium
+Has one or more outgoing followed links with non descriptive anchor text,Internal Linking,Medium
+Has an internal link with no anchor text,Internal Linking,Medium
+Has an anchored image with no alt text,Internal Linking,Medium
+Has no outgoing links,Internal Linking,Medium
+Has a link with whitespace in href attribute,Internal Linking,Medium
+Has broken bookmarks,Internal Linking,Low
+Has a link with an empty href attribute,Internal Linking,Low
+Has link to a non-HTTP protocol,Internal Linking,Low
+URL receives both follow & nofollow internal links,Internal Linking,Low
+Has link with a URL in onclick attribute,Internal Linking,Low
+Canonical points to a different internal URL,Canonicals,High
+Title tag is missing,Titles H1s Meta,Medium
+Title tag is empty,Titles H1s Meta,Medium
+Multiple title tags,Titles H1s Meta,Medium
+Title tag outside of <head>,Titles H1s Meta,Medium
+<h1> tag is missing,Titles H1s Meta,Medium
+<h1> tag is empty,Titles H1s Meta,Medium
+Multiple <h1> tags,Titles H1s Meta,Medium
+Meta description is missing,Titles H1s Meta,Medium
+Meta description is empty,Titles H1s Meta,Medium
+Multiple meta descriptions,Titles H1s Meta,Medium
+Meta description outside of <head>,Titles H1s Meta,Medium
+URLs with duplicate page titles,Titles H1s Meta,Medium
+URLs with duplicate h1s,Titles H1s Meta,Medium
+URLs with duplicate meta descriptions,Titles H1s Meta,Medium
+URLs with duplicate title and meta descriptions,Titles H1s Meta,Medium
+Title and meta description are the same,Titles H1s Meta,Medium
+Title tag length too long,Titles H1s Meta,Low
+Title tag length too short,Titles H1s Meta,Low
+Meta description length too long,Titles H1s Meta,Low
+Meta description length too short,Titles H1s Meta,Low
+<h1> length too long,Titles H1s Meta,Low
+<h1> length too short,Titles H1s Meta,Low
+URLs with duplicate content,Duplicate Content,Medium
+URLs with similar content,Duplicate Content,Medium
+Duplicate URLs (technical duplicates),Duplicate Content,Medium
+Broken external URLs,External Links,Low
+External URL redirect broken (4XX or 5XX),External Links,Low
+External redirected URLs,External Links,Low
+Has outgoing links to broken external URLs,External Links,Low
+Contains Lorem Ipsum dummy text,Other Sitebulb Hints,Medium
+Images with missing alt text,Other Sitebulb Hints,Low
+URL contains upper case characters,Other Sitebulb Hints,Low
+URL contains whitespace,Other Sitebulb Hints,Low
+URL contains a double slash,Other Sitebulb Hints,Low
+URL contains repetitive elements,Other Sitebulb Hints,Low
+URL contains non-ASCII characters,Other Sitebulb Hints,Low
+Query string contains tracking parameters,Other Sitebulb Hints,Low
+Query string contains session ID parameters,Other Sitebulb Hints,Low
